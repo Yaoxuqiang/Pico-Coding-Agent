@@ -1,8 +1,10 @@
-import os
 import json
+import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
@@ -11,13 +13,19 @@ import pico as pico_pkg
 from pico import (
     AnthropicCompatibleModelClient,
     FakeModelClient,
-    Pico,
     OllamaModelClient,
     OpenAICompatibleModelClient,
+    Pico,
     SessionStore,
     WorkspaceContext,
     build_welcome,
 )
+
+
+def quote_command(parts):
+    if os.name == "nt":
+        return subprocess.list2cmdline(parts)
+    return " ".join(shlex.quote(part) for part in parts)
 
 
 def build_workspace(tmp_path):
@@ -343,7 +351,7 @@ def test_openai_compatible_client_posts_expected_responses_payload():
     captured = {}
 
     class FakeResponse:
-        headers = {"Content-Type": "application/json"}
+        headers: ClassVar[dict] = {"Content-Type": "application/json"}
 
         def __enter__(self):
             return self
@@ -402,7 +410,7 @@ def test_openai_compatible_client_sends_prompt_cache_fields_and_records_usage():
     captured = {}
 
     class FakeResponse:
-        headers = {"Content-Type": "application/json"}
+        headers: ClassVar[dict] = {"Content-Type": "application/json"}
 
         def __enter__(self):
             return self
@@ -457,7 +465,7 @@ def test_openai_compatible_client_sends_prompt_cache_fields_and_records_usage():
 
 def test_openai_compatible_client_extracts_text_from_event_stream():
     class FakeResponse:
-        headers = {"Content-Type": "text/event-stream"}
+        headers: ClassVar[dict] = {"Content-Type": "text/event-stream"}
 
         def __enter__(self):
             return self
@@ -467,10 +475,10 @@ def test_openai_compatible_client_extracts_text_from_event_stream():
 
         def read(self):
             return (
-                'data: {"type":"response.created","response":{"id":"resp_1","output":[]}}\n'
-                'data: {"type":"response.completed","response":{"output":[{"content":[{"text":"<final>stream ok</final>"}]}]}}\n'
-                "data: [DONE]\n"
-            ).encode("utf-8")
+                b'data: {"type":"response.created","response":{"id":"resp_1","output":[]}}\n'
+                b'data: {"type":"response.completed","response":{"output":[{"content":[{"text":"<final>stream ok</final>"}]}]}}\n'
+                b"data: [DONE]\n"
+            )
 
     client = OpenAICompatibleModelClient(
         model="right.codes/codex-mini",
@@ -488,7 +496,7 @@ def test_openai_compatible_client_extracts_text_from_event_stream():
 
 def test_openai_compatible_client_extracts_text_from_event_stream_deltas():
     class FakeResponse:
-        headers = {"Content-Type": "text/event-stream"}
+        headers: ClassVar[dict] = {"Content-Type": "text/event-stream"}
 
         def __enter__(self):
             return self
@@ -498,14 +506,14 @@ def test_openai_compatible_client_extracts_text_from_event_stream_deltas():
 
         def read(self):
             return (
-                'event: response.output_text.delta\n'
-                'data: {"type":"response.output_text.delta","delta":"<final>"}\n'
-                'event: response.output_text.delta\n'
-                'data: {"type":"response.output_text.delta","delta":"OK"}\n'
-                'event: response.output_text.done\n'
-                'data: {"type":"response.output_text.done","text":"<final>OK</final>"}\n'
-                "data: [DONE]\n"
-            ).encode("utf-8")
+                b'event: response.output_text.delta\n'
+                b'data: {"type":"response.output_text.delta","delta":"<final>"}\n'
+                b'event: response.output_text.delta\n'
+                b'data: {"type":"response.output_text.delta","delta":"OK"}\n'
+                b'event: response.output_text.done\n'
+                b'data: {"type":"response.output_text.done","text":"<final>OK</final>"}\n'
+                b"data: [DONE]\n"
+            )
 
     client = OpenAICompatibleModelClient(
         model="right.codes/codex-mini",
@@ -525,7 +533,7 @@ def test_anthropic_compatible_client_posts_expected_messages_payload():
     captured = {}
 
     class FakeResponse:
-        headers = {"Content-Type": "application/json"}
+        headers: ClassVar[dict] = {"Content-Type": "application/json"}
 
         def __enter__(self):
             return self
@@ -590,7 +598,7 @@ def test_anthropic_compatible_client_posts_expected_messages_payload():
 
 def test_anthropic_compatible_client_extracts_first_text_block():
     class FakeResponse:
-        headers = {"Content-Type": "application/json"}
+        headers: ClassVar[dict] = {"Content-Type": "application/json"}
 
         def __enter__(self):
             return self
@@ -649,9 +657,10 @@ def test_anthropic_compatible_client_classifies_thinking_only_truncation():
         timeout=30,
     )
 
-    with patch("urllib.request.urlopen", return_value=FakeResponse()):
-        with pytest.raises(RuntimeError, match="ended before a text block"):
-            client.complete("inspect tests", 512)
+    with patch("urllib.request.urlopen", return_value=FakeResponse()), pytest.raises(
+        RuntimeError, match="ended before a text block"
+    ):
+        client.complete("inspect tests", 512)
 
     assert client.last_completion_metadata == {
         "stop_reason": "max_tokens",
@@ -727,13 +736,12 @@ def test_build_agent_uses_openai_provider_and_model_override(tmp_path):
             "OPENAI_MODEL": "env-model",
         },
         clear=False,
-    ):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch("pico.cli.OpenAICompatibleModelClient") as mock_openai:
-            fake_client = mock_openai.return_value
-            agent = pico_pkg.build_agent(args)
+    ), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch("pico.cli.OpenAICompatibleModelClient") as mock_openai:
+        fake_client = mock_openai.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_openai.assert_called_once()
     assert mock_openai.call_args.kwargs["model"] == "override-model"
@@ -764,13 +772,12 @@ def test_build_agent_uses_right_codes_shared_key_for_openai_provider(tmp_path):
         },
     )()
 
-    with patch.dict(os.environ, {"PICO_RIGHT_CODES_API_KEY": "sk-right-codes"}, clear=True):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch("pico.cli.OpenAICompatibleModelClient") as mock_openai:
-            fake_client = mock_openai.return_value
-            agent = pico_pkg.build_agent(args)
+    with patch.dict(os.environ, {"PICO_RIGHT_CODES_API_KEY": "sk-right-codes"}, clear=True), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch("pico.cli.OpenAICompatibleModelClient") as mock_openai:
+        fake_client = mock_openai.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_openai.assert_called_once()
     assert mock_openai.call_args.kwargs["api_key"] == "sk-right-codes"
@@ -797,30 +804,21 @@ def test_build_arg_parser_accepts_deepseek_provider(tmp_path):
 
 def test_build_agent_uses_project_env_provider_when_cli_omitted(tmp_path):
     (tmp_path / ".env").write_text(
-        "\n".join(
-            [
-                "PICO_PROVIDER=openai",
-                "PICO_OPENAI_API_BASE=https://www.right.codes/codex/v1",
-                "PICO_OPENAI_API_KEY=sk-project-openai",
-                "PICO_OPENAI_MODEL=gpt-5.4",
-                "PICO_DEEPSEEK_API_KEY=sk-project-deepseek",
-            ]
-        )
+        "PICO_PROVIDER=openai\nPICO_OPENAI_API_BASE=https://www.right.codes/codex/v1\nPICO_OPENAI_API_KEY=sk-project-openai\nPICO_OPENAI_MODEL=gpt-5.4\nPICO_DEEPSEEK_API_KEY=sk-project-deepseek"
         + "\n",
         encoding="utf-8",
     )
     args = pico_pkg.build_arg_parser().parse_args(["--cwd", str(tmp_path)])
 
-    with patch.dict(os.environ, {}, clear=True):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch(
-            "pico.cli.AnthropicCompatibleModelClient",
-            side_effect=AssertionError("deepseek client should not be used"),
-        ), patch("pico.cli.OpenAICompatibleModelClient") as mock_openai:
-            fake_client = mock_openai.return_value
-            agent = pico_pkg.build_agent(args)
+    with patch.dict(os.environ, {}, clear=True), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch(
+        "pico.cli.AnthropicCompatibleModelClient",
+        side_effect=AssertionError("deepseek client should not be used"),
+    ), patch("pico.cli.OpenAICompatibleModelClient") as mock_openai:
+        fake_client = mock_openai.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_openai.assert_called_once()
     assert mock_openai.call_args.kwargs["model"] == "gpt-5.4"
@@ -831,15 +829,7 @@ def test_build_agent_uses_project_env_provider_when_cli_omitted(tmp_path):
 
 def test_build_agent_prefers_cli_provider_over_project_env_provider(tmp_path):
     (tmp_path / ".env").write_text(
-        "\n".join(
-            [
-                "PICO_PROVIDER=openai",
-                "PICO_OPENAI_API_KEY=sk-project-openai",
-                "PICO_DEEPSEEK_API_BASE=https://api.deepseek.com/anthropic",
-                "PICO_DEEPSEEK_API_KEY=sk-project-deepseek",
-                "PICO_DEEPSEEK_MODEL=deepseek-v4-pro",
-            ]
-        )
+        "PICO_PROVIDER=openai\nPICO_OPENAI_API_KEY=sk-project-openai\nPICO_DEEPSEEK_API_BASE=https://api.deepseek.com/anthropic\nPICO_DEEPSEEK_API_KEY=sk-project-deepseek\nPICO_DEEPSEEK_MODEL=deepseek-v4-pro"
         + "\n",
         encoding="utf-8",
     )
@@ -847,16 +837,15 @@ def test_build_agent_prefers_cli_provider_over_project_env_provider(tmp_path):
         ["--cwd", str(tmp_path), "--provider", "deepseek"]
     )
 
-    with patch.dict(os.environ, {}, clear=True):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch(
-            "pico.cli.OpenAICompatibleModelClient",
-            side_effect=AssertionError("openai client should not be used"),
-        ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
-            fake_client = mock_anthropic.return_value
-            agent = pico_pkg.build_agent(args)
+    with patch.dict(os.environ, {}, clear=True), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch(
+        "pico.cli.OpenAICompatibleModelClient",
+        side_effect=AssertionError("openai client should not be used"),
+    ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
+        fake_client = mock_anthropic.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_anthropic.assert_called_once()
     assert mock_anthropic.call_args.kwargs["model"] == "deepseek-v4-pro"
@@ -893,16 +882,15 @@ def test_build_agent_uses_anthropic_provider_and_openai_key_fallback(tmp_path):
             "OPENAI_API_KEY": "sk-openai-fallback",
         },
         clear=True,
-    ):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch(
-            "pico.cli.OpenAICompatibleModelClient",
-            side_effect=AssertionError("openai client should not be used"),
-        ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
-            fake_client = mock_anthropic.return_value
-            agent = pico_pkg.build_agent(args)
+    ), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch(
+        "pico.cli.OpenAICompatibleModelClient",
+        side_effect=AssertionError("openai client should not be used"),
+    ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
+        fake_client = mock_anthropic.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_anthropic.assert_called_once()
     assert mock_anthropic.call_args.kwargs["model"] == "claude-sonnet-4-5-20250929"
@@ -928,13 +916,7 @@ def test_build_agent_uses_anthropic_default_model_when_env_is_missing(tmp_path):
 
 def test_build_agent_uses_deepseek_provider_and_env_configuration(tmp_path):
     (tmp_path / ".env").write_text(
-        "\n".join(
-            [
-                "PICO_DEEPSEEK_API_BASE=https://api.deepseek.com/anthropic",
-                "PICO_DEEPSEEK_API_KEY=sk-project-deepseek",
-                "PICO_DEEPSEEK_MODEL=deepseek-v4-pro",
-            ]
-        )
+        "PICO_DEEPSEEK_API_BASE=https://api.deepseek.com/anthropic\nPICO_DEEPSEEK_API_KEY=sk-project-deepseek\nPICO_DEEPSEEK_MODEL=deepseek-v4-pro"
         + "\n",
         encoding="utf-8",
     )
@@ -969,16 +951,15 @@ def test_build_agent_uses_deepseek_provider_and_env_configuration(tmp_path):
             "OPENAI_API_KEY": "sk-openai",
         },
         clear=True,
-    ):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch(
-            "pico.cli.OpenAICompatibleModelClient",
-            side_effect=AssertionError("openai client should not be used"),
-        ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
-            fake_client = mock_anthropic.return_value
-            agent = pico_pkg.build_agent(args)
+    ), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch(
+        "pico.cli.OpenAICompatibleModelClient",
+        side_effect=AssertionError("openai client should not be used"),
+    ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
+        fake_client = mock_anthropic.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_anthropic.assert_called_once()
     assert mock_anthropic.call_args.kwargs["model"] == "deepseek-v4-pro"
@@ -991,9 +972,10 @@ def test_build_agent_uses_deepseek_provider_and_env_configuration(tmp_path):
 def test_build_agent_uses_deepseek_default_model_when_env_is_missing(tmp_path):
     args = pico_pkg.build_arg_parser().parse_args(["--cwd", str(tmp_path), "--provider", "deepseek"])
 
-    with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "sk-deepseek"}, clear=True):
-        with patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
-            pico_pkg.build_agent(args)
+    with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "sk-deepseek"}, clear=True), patch(
+        "pico.cli.AnthropicCompatibleModelClient"
+    ) as mock_anthropic:
+        pico_pkg.build_agent(args)
 
     assert mock_anthropic.call_args.kwargs["model"] == "deepseek-v4-pro"
     assert mock_anthropic.call_args.kwargs["base_url"] == "https://api.deepseek.com/anthropic"
@@ -1009,16 +991,15 @@ def test_build_agent_uses_deepseek_provider_by_default(tmp_path):
             "DEEPSEEK_API_KEY": "sk-test",
         },
         clear=False,
-    ):
-        with patch(
-            "pico.cli.OllamaModelClient",
-            side_effect=AssertionError("ollama client should not be used"),
-        ), patch(
-            "pico.cli.OpenAICompatibleModelClient",
-            side_effect=AssertionError("openai client should not be used"),
-        ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
-            fake_client = mock_anthropic.return_value
-            agent = pico_pkg.build_agent(args)
+    ), patch(
+        "pico.cli.OllamaModelClient",
+        side_effect=AssertionError("ollama client should not be used"),
+    ), patch(
+        "pico.cli.OpenAICompatibleModelClient",
+        side_effect=AssertionError("openai client should not be used"),
+    ), patch("pico.cli.AnthropicCompatibleModelClient") as mock_anthropic:
+        fake_client = mock_anthropic.return_value
+        agent = pico_pkg.build_agent(args)
 
     mock_anthropic.assert_called_once()
     assert mock_anthropic.call_args.kwargs["model"] == "deepseek-v4-pro"
@@ -1067,11 +1048,13 @@ def test_successful_run_persists_run_artifacts_and_stop_reason(tmp_path):
 
 def test_trace_and_report_redact_secret_env_values(tmp_path):
     secret = "sk-test-secret-123"
+    command = quote_command([sys.executable, "-c", f"print({secret!r})"])
+    tool_call = f"<tool>{json.dumps({'name': 'run_shell', 'args': {'command': command, 'timeout': 20}})}</tool>"
     with patch.dict(os.environ, {"OPENAI_API_KEY": secret}, clear=True):
         agent = build_agent(
             tmp_path,
             [
-                '<tool>{"name":"run_shell","args":{"command":"printf \'%s\' \'sk-test-secret-123\'","timeout":20}}</tool>',
+                tool_call,
                 "<final>Masked.</final>",
             ],
         )
@@ -1600,9 +1583,9 @@ def test_explicit_memory_promotion_persists_durable_memory_topics(tmp_path):
     agent = build_agent(
         tmp_path,
         [
-            "<final>Project convention: Use constrained tools instead of guessing.\n"
+            ("<final>Project convention: Use constrained tools instead of guessing.\n"
             "Project convention: Preserve local agent state under .pico/.\n"
-            "Decision: Keep durable memory topic-based and lightweight.</final>",
+            "Decision: Keep durable memory topic-based and lightweight.</final>"),
         ],
     )
 
@@ -1635,8 +1618,8 @@ def test_explicit_memory_promotion_supports_chinese_intent_and_labels(tmp_path):
     agent = build_agent(
         tmp_path,
         [
-            "<final>项目约定：优先使用受约束工具，不要靠猜。\n"
-            "决策：持久记忆保持轻量、按 topic 管理。</final>",
+            ("<final>项目约定：优先使用受约束工具，不要靠猜。\n"
+            "决策：持久记忆保持轻量、按 topic 管理。</final>"),
         ],
     )
 
@@ -1655,10 +1638,10 @@ def test_explicit_memory_promotion_rejects_secret_shaped_and_transient_lines(tmp
     agent = build_agent(
         tmp_path,
         [
-            "<final>Project convention: Use constrained tools instead of guessing.\n"
+            ("<final>Project convention: Use constrained tools instead of guessing.\n"
             "Dependency: API key is sk-live-secret-abc.\n"
             "Decision: Current goal is fix flaky tests.\n"
-            "Dependency: stdout: FAIL test_one FAIL test_two FAIL test_three.</final>",
+            "Dependency: stdout: FAIL test_one FAIL test_two FAIL test_three.</final>"),
         ],
     )
 
@@ -1809,6 +1792,7 @@ def test_package_import_surface_includes_cli_entrypoints():
 def test_module_execution_help_works():
     result = subprocess.run(
         [sys.executable, "-m", "pico", "--help"],
+        check=False,
         capture_output=True,
         text=True,
     )

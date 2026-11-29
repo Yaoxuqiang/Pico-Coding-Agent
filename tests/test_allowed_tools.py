@@ -78,7 +78,7 @@ def test_benchmark_evaluator_applies_allowed_tools_to_runtime_prompt(tmp_path):
                         "allowed_tools": ["read_file"],
                         "step_budget": 1,
                         "expected_artifact": "README.md",
-                        "verifier": "python -c 'import pathlib; assert pathlib.Path(\"README.md\").exists()'",
+                        "verifier": '{python} -c "import pathlib; assert pathlib.Path(\'README.md\').exists()"',
                         "category": "contract",
                     }
                 ],

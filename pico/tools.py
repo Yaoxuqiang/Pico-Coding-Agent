@@ -4,11 +4,14 @@
 如何做参数校验，以及最终如何执行，都是在这里定义的。
 """
 
+import locale
+import os
 import shutil
 import subprocess
 import textwrap
 from functools import partial
 
+from .security import windows_shell_defaults
 from .workspace import IGNORED_PATH_NAMES
 
 BASE_TOOL_SPECS = {
@@ -191,8 +194,10 @@ def tool_search(context, args):
         result = subprocess.run(
             ["rg", "-n", "--smart-case", "--max-count", "200", pattern, str(path)],
             cwd=context.root,
+            check=False,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         return result.stdout.strip() or result.stderr.strip() or "(no matches)"
 
@@ -210,6 +215,25 @@ def tool_search(context, args):
     return "\n".join(matches) or "(no matches)"
 
 
+def _decode_output(raw):
+    # Windows 上 git / Python 常输出 UTF-8，而 cmd 内建命令按 ANSI 代码页输出。
+    # 依次尝试 UTF-8、本地首选编码、mbcs（Windows ANSI），避免崩溃或乱码。
+    if isinstance(raw, str):
+        return raw
+    raw = raw or b""
+    encodings = ["utf-8", locale.getpreferredencoding(False)]
+    if os.name == "nt":
+        encodings.append("mbcs")
+    for encoding in encodings:
+        if not encoding:
+            continue
+        try:
+            return raw.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def tool_run_shell(context, args):
     command = str(args.get("command", "")).strip()
     if not command:
@@ -217,24 +241,35 @@ def tool_run_shell(context, args):
     timeout = int(args.get("timeout", 20))
     if timeout < 1 or timeout > 120:
         raise ValueError("timeout must be in [1, 120]")
+    # 这里传入的是过滤后的环境变量，而不是直接继承整个父 shell 环境，
+    # 目的是减少敏感信息被意外带进命令执行环境的风险。
+    env = context.shell_env()
+    # Windows 上 shell=True 依赖 COMSPEC/SYSTEMROOT 启动 cmd.exe。
+    # 这些是执行 shell 所需的最小系统变量，不属于业务白名单，因此在工具层补齐。
+    if os.name == "nt":
+        for name, value in windows_shell_defaults(env).items():
+            if value:
+                env.setdefault(name, value)
+    # 环境被清空时 subprocess 无法从 os.environ 找到 cmd.exe，
+    # 显式传入 executable 后不再依赖进程环境。
+    shell_executable = env.get("COMSPEC") if os.name == "nt" else None
     result = subprocess.run(
         command,
         cwd=context.root,
+        check=False,
         shell=True,
+        executable=shell_executable,
         capture_output=True,
-        text=True,
         timeout=timeout,
-        # 这里传入的是过滤后的环境变量，而不是直接继承整个父 shell 环境，
-        # 目的是减少敏感信息被意外带进命令执行环境的风险。
-        env=context.shell_env(),
+        env=env,
     )
     return textwrap.dedent(
         f"""\
         exit_code: {result.returncode}
         stdout:
-        {result.stdout.strip() or "(empty)"}
+        {_decode_output(result.stdout).strip() or "(empty)"}
         stderr:
-        {result.stderr.strip() or "(empty)"}
+        {_decode_output(result.stderr).strip() or "(empty)"}
         """
     ).strip()
 

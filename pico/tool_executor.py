@@ -1,7 +1,7 @@
 """Structured tool execution for the agent runtime."""
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 from .workspace import clip
 
@@ -69,7 +69,7 @@ class ToolExecutor:
 
         try:
             agent.validate_tool(name, args)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — validate_tool 抛多种自定义业务异常，需全部转成可读 ToolExecutionResult
             example = agent.tool_example(name)
             message = f"error: invalid arguments for {name}: {exc}"
             if example:
@@ -140,7 +140,7 @@ class ToolExecutor:
             )
             agent.record_process_note_for_tool(name, metadata)
             return ToolExecutionResult(content=content, metadata=metadata)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — 工具执行兜底，任何异常都必须转成带安全事件标记的 ToolExecutionResult 返回给 agent
             after_snapshot = agent.capture_workspace_snapshot() if tool["risky"] else before_snapshot
             affected_paths, diff_summary = agent.diff_workspace_snapshots(before_snapshot, after_snapshot)
             workspace_changed = bool(affected_paths)

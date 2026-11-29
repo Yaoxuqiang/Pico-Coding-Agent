@@ -12,7 +12,11 @@ import sys
 import textwrap
 
 from .config import load_project_env, provider_env
-from .providers.clients import AnthropicCompatibleModelClient, OllamaModelClient, OpenAICompatibleModelClient
+from .providers.clients import (
+    AnthropicCompatibleModelClient,
+    OllamaModelClient,
+    OpenAICompatibleModelClient,
+)
 from .runtime import Pico, SessionStore
 from .workspace import WorkspaceContext, middle
 
@@ -334,7 +338,7 @@ def main(argv=None):
         try:
             user_input = input("\npico> ").strip()
         except (EOFError, KeyboardInterrupt):
-            print("")
+            print()
             return 0
 
         if not user_input:

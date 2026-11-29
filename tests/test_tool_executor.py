@@ -1,5 +1,5 @@
 from pico import FakeModelClient, Pico, SessionStore, WorkspaceContext
-from pico.tool_executor import ToolExecutor, ToolExecutionResult
+from pico.tool_executor import ToolExecutionResult, ToolExecutor
 
 
 def build_agent(tmp_path):

@@ -1,4 +1,5 @@
 import json
+from typing import ClassVar
 
 import pytest
 
@@ -71,7 +72,7 @@ def test_agent_loop_reserves_a_final_answer_after_tool_budget_is_exhausted(tmp_p
 def test_agent_loop_persists_model_failure_before_reraising(tmp_path):
     class FailingModelClient:
         supports_prompt_cache = False
-        last_completion_metadata = {
+        last_completion_metadata: ClassVar[dict] = {
             "stop_reason": "max_tokens",
             "content_block_types": ["thinking"],
         }

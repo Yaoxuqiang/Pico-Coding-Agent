@@ -4,8 +4,8 @@ Pico 就是包在模型外面的控制循环：负责组 prompt、解析模型�
 校验并执行工具、写 trace、更新工作记忆，以及在合适的时候停下来。
 """
 
-import json
 import hashlib
+import json
 import os
 import re
 import uuid
@@ -13,17 +13,17 @@ from datetime import datetime
 from pathlib import Path
 
 from . import checkpoint as checkpointlib
-from .features import memory as memorylib
 from . import security as securitylib
-from .context_manager import ContextManager
+from . import tools as toolkit
 from .checkpoint import CHECKPOINT_NONE_STATUS
+from .context_manager import ContextManager
+from .features import memory as memorylib
 from .prompt_prefix import build_prompt_prefix, tool_signature
 from .run_store import RunStore
 from .security import REDACTED_VALUE
 from .session_store import SessionStore
 from .tool_context import ToolContext
 from .tool_executor import ToolExecutor
-from . import tools as toolkit
 from .workspace import IGNORED_PATH_NAMES, MAX_HISTORY, WorkspaceContext, clip, now
 
 DEFAULT_SHELL_ENV_ALLOWLIST = ("HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "PWD", "SHELL", "TERM", "TMPDIR", "TMP", "TEMP", "USER")
@@ -358,7 +358,8 @@ class Pico:
                 continue
             try:
                 snapshot[path.relative_to(self.root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
-            except Exception:
+            except OSError:
+                # 文件可能在扫描期间被删除、被占用或无权限，静默跳过。
                 continue
         return snapshot
 
@@ -666,7 +667,7 @@ class Pico:
             body = Pico.extract(raw, "tool")
             try:
                 payload = json.loads(body)
-            except Exception:
+            except json.JSONDecodeError:
                 return "retry", Pico.retry_notice("model returned malformed tool JSON")
             if not isinstance(payload, dict):
                 return "retry", Pico.retry_notice("tool payload must be a JSON object")
@@ -707,7 +708,7 @@ class Pico:
 
     @staticmethod
     def parse_xml_tool(raw):
-        match = re.search(r"<tool(?P<attrs>[^>]*)>(?P<body>.*?)</tool>", raw, re.S)
+        match = re.search(r"<tool(?P<attrs>[^>]*)>(?P<body>.*?)</tool>", raw, re.DOTALL)
         if not match:
             return None
         attrs = Pico.parse_attrs(match.group("attrs"))
@@ -774,6 +775,11 @@ class Pico:
         resolved = path.resolve()
         # 所有文件类工具都被锚定在 workspace root 之下。
         # 这样既能防住 "../" 逃逸，也能防住符号链接解析后跳出仓库。
-        if os.path.commonpath([str(self.root), str(resolved)]) != str(self.root):
+        try:
+            common = os.path.commonpath([str(self.root), str(resolved)])
+        except ValueError:
+            # Windows 下跨盘符路径无法比较前缀，等同于逃逸。
+            raise ValueError(f"path escapes workspace: {raw_path}") from None
+        if common != str(self.root):
             raise ValueError(f"path escapes workspace: {raw_path}")
         return resolved

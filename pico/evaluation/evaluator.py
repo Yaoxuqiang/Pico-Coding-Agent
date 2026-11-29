@@ -1,17 +1,19 @@
 import hashlib
 import json
 import locale as locale_module
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..features import memory as memorylib
 from ..providers.clients import FakeModelClient
-from ..runtime import Pico, SessionStore
 from ..run_store import RunStore
+from ..runtime import Pico, SessionStore
 from ..task_state import STOP_REASON_FINAL_ANSWER_RETURNED
 from ..tools import legal_tool_names
 from ..workspace import WorkspaceContext
@@ -110,24 +112,39 @@ def _git_value(args, fallback="", cwd=None):
             ["git", *args],
             cwd=cwd or Path.cwd(),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
             timeout=5,
         )
         return result.stdout.strip() or fallback
-    except Exception:
+    except (subprocess.SubprocessError, FileNotFoundError, OSError):
         return fallback
 
 
 def _current_locale():
     try:
         return locale_module.setlocale(locale_module.LC_CTYPE)
-    except Exception:
+    except locale_module.Error:
         return locale_module.getdefaultlocale()[0] or "C"
 
 
+def _quote_executable(path):
+    # verifier 通过 shell 执行，需要按平台规则引用解释器路径。
+    path = str(path)
+    if sys.platform == "win32":
+        return subprocess.list2cmdline([path])
+    return shlex.quote(path)
+
+
 def _now_in_timezone(timezone_name):
-    return datetime.now(ZoneInfo(timezone_name)).strftime("%Y-%m-%dT%H:%M:%S%z")
+    # Windows 上没有系统 IANA 时区库，缺少 tzdata 时会找不到 key；
+    # 这种情况下退回本机时区，避免整个评测直接崩溃。
+    try:
+        zone = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
+    return datetime.now(zone).strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
 def _artifact_path_for_task(task):
@@ -163,7 +180,7 @@ def _fixture_snapshot_id(fixture_paths):
 
 def validate_benchmark(data, repo_root=None):
     if not isinstance(data, dict):
-        raise ValueError("benchmark must be a mapping")
+        raise TypeError("benchmark must be a mapping")
 
     missing = [key for key in REQUIRED_BENCHMARK_KEYS if key not in data]
     if missing:
@@ -181,7 +198,7 @@ def validate_benchmark(data, repo_root=None):
     normalized_tasks = []
     for index, task in enumerate(tasks):
         if not isinstance(task, dict):
-            raise ValueError(f"benchmark task at index {index} must be a mapping")
+            raise TypeError(f"benchmark task at index {index} must be a mapping")
 
         missing_task_keys = [key for key in REQUIRED_TASK_KEYS if key not in task]
         if missing_task_keys:
@@ -489,16 +506,24 @@ class BenchmarkEvaluator:
         expected_artifact_exists = artifact_file.exists()
         artifact_digest = _digest_file(artifact_file) if expected_artifact_exists else ""
 
-        verifier = subprocess.run(
-            task["verifier"],
-            cwd=fixture_copy_root,
-            shell=True,
-            capture_output=True,
-            text=True,
-        )
+        verifier_timed_out = False
+        try:
+            verifier = subprocess.run(
+                task["verifier"].replace("{python}", _quote_executable(sys.executable)),
+                cwd=fixture_copy_root,
+                check=False,
+                shell=True,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            verifier = None
+            verifier_timed_out = True
 
         within_budget = task_state.tool_steps <= int(task["step_budget"])
-        verifier_passed = verifier.returncode == 0
+        verifier_passed = (not verifier_timed_out) and verifier.returncode == 0
         non_failure_stop_reason = task_state.stop_reason == STOP_REASON_FINAL_ANSWER_RETURNED
         passed = within_budget and verifier_passed and expected_artifact_exists and non_failure_stop_reason
         failure_category = None if passed else self._failure_category(
@@ -506,6 +531,7 @@ class BenchmarkEvaluator:
             verifier_passed=verifier_passed,
             expected_artifact_exists=expected_artifact_exists,
             non_failure_stop_reason=non_failure_stop_reason,
+            verifier_timed_out=verifier_timed_out,
         )
 
         return {
@@ -524,9 +550,10 @@ class BenchmarkEvaluator:
             "artifact_exists": expected_artifact_exists,
             "artifact_digest": artifact_digest,
             "verifier": task["verifier"],
-            "verifier_exit_code": verifier.returncode,
-            "verifier_stdout": verifier.stdout,
-            "verifier_stderr": verifier.stderr,
+            "verifier_timed_out": verifier_timed_out,
+            "verifier_exit_code": verifier.returncode if verifier is not None else None,
+            "verifier_stdout": verifier.stdout if verifier is not None else "",
+            "verifier_stderr": verifier.stderr if verifier is not None else "",
             "category": task["category"],
             "status": "pass" if passed else "fail",
             "passed": passed,
@@ -553,7 +580,10 @@ class BenchmarkEvaluator:
         verifier_passed,
         expected_artifact_exists,
         non_failure_stop_reason,
+        verifier_timed_out=False,
     ):
+        if verifier_timed_out:
+            return "verifier_timeout"
         if not expected_artifact_exists:
             return "missing_artifact"
         if not within_budget:

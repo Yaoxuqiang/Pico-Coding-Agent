@@ -1,14 +1,15 @@
 import json
-from pathlib import Path
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
 from pico.evaluation.evaluator import (
     BenchmarkEvaluator,
+    _current_locale,
     load_benchmark,
-    run_harness_regression_v2,
     run_fixed_benchmark,
+    run_harness_regression_v2,
     summarize_rows,
 )
 
@@ -115,7 +116,7 @@ def test_run_fixed_benchmark_reports_metadata_and_success_definition(tmp_path):
         "max_new_tokens": 64,
     }
     assert reproducibility["timezone"] == "Asia/Shanghai"
-    assert reproducibility["locale"] == "C.UTF-8"
+    assert reproducibility["locale"] == _current_locale()
 
     for row in artifact["rows"]:
         assert not row["fixture_copy_relpath"].startswith("/")
@@ -184,6 +185,32 @@ def test_run_task_anchors_paths_to_fixture_copy_even_inside_repo_workspace():
     fixture_copy = Path(row["fixture_copy_relpath"])
     readme_path = fixture_copy / "README.md"
     assert "This fixture is a locked benchmark workspace." in readme_path.read_text(encoding="utf-8")
+
+
+def test_run_task_marks_verifier_timeout_as_distinct_failure_category():
+    import subprocess
+    from unittest.mock import patch
+
+    evaluator = BenchmarkEvaluator(
+        benchmark_path=Path("benchmarks/coding_tasks.json"),
+        artifact_path=Path("docs/review-pack/benchmark-v1.json"),
+        workspace_root=Path("."),
+    )
+    task = next(item for item in evaluator.load()["tasks"] if item["id"] == "readme_intro_locked")
+
+    def _raise_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0] if args else kwargs.get("args", "verifier"), timeout=60)
+
+    with patch("pico.evaluation.evaluator.subprocess.run", side_effect=_raise_timeout):
+        row = evaluator.run_task(task)
+
+    assert row["status"] == "fail"
+    assert row["verifier_timed_out"] is True
+    assert row["verifier_passed"] is False
+    assert row["verifier_exit_code"] is None
+    assert row["verifier_stdout"] == ""
+    assert row["verifier_stderr"] == ""
+    assert row["failure_category"] == "verifier_timeout"
 
 
 def test_summarize_rows_counts_failure_categories():
