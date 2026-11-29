@@ -20,8 +20,7 @@ class AgentLoop:
         error_text = agent.redact_text(str(exc))
         final = f"Model request failed: {error_text}"
         task_state.stop_model_error(final)
-        agent.run_store.write_task_state(task_state)
-        checkpoint = agent.create_checkpoint(task_state, user_message, trigger="model_error")
+        checkpoint = self._emit_checkpoint(task_state, user_message, "model_error")
         agent.run_store.write_task_state(task_state)
         agent.emit_trace(
             task_state,
@@ -44,6 +43,24 @@ class AgentLoop:
         )
         agent.last_prompt_metadata = dict(prompt_metadata)
         agent.run_store.write_report(task_state, agent.redact_artifact(agent.build_report(task_state)))
+
+    # ---- 辅助 -----------------------------------------------------------------
+
+    def _emit_checkpoint(self, task_state, user_message, trigger):
+        """创建 checkpoint 并写入 trace 事件，返回 checkpoint 字典。
+
+        注意：此方法不写 task_state —— 调用方应在合适时机统一写一次。
+        """
+        checkpoint = self.agent.create_checkpoint(task_state, user_message, trigger=trigger)
+        self.agent.emit_trace(
+            task_state,
+            "checkpoint_created",
+            {
+                "checkpoint_id": checkpoint["checkpoint_id"],
+                "trigger": trigger,
+            },
+        )
+        return checkpoint
 
     def _request_model(self, task_state, user_message, prompt, prompt_metadata, run_started_at, purpose):
         agent = self.agent
@@ -101,16 +118,8 @@ class AgentLoop:
         agent.record({"role": "assistant", "content": final, "created_at": now()})
         task_state.finish_success(final)
         agent.promote_durable_memory(user_message, final)
-        checkpoint = agent.create_checkpoint(task_state, user_message, trigger="run_finished")
+        self._emit_checkpoint(task_state, user_message, "run_finished")
         agent.run_store.write_task_state(task_state)
-        agent.emit_trace(
-            task_state,
-            "checkpoint_created",
-            {
-                "checkpoint_id": checkpoint["checkpoint_id"],
-                "trigger": "run_finished",
-            },
-        )
         agent.emit_trace(
             task_state,
             "run_finished",
@@ -168,16 +177,8 @@ class AgentLoop:
                 },
             )
             if prompt_metadata.get("resume_status") == CHECKPOINT_PARTIAL_STALE_STATUS:
-                checkpoint = agent.create_checkpoint(task_state, user_message, trigger="freshness_mismatch")
+                self._emit_checkpoint(task_state, user_message, "freshness_mismatch")
                 agent.run_store.write_task_state(task_state)
-                agent.emit_trace(
-                    task_state,
-                    "checkpoint_created",
-                    {
-                        "checkpoint_id": checkpoint["checkpoint_id"],
-                        "trigger": "freshness_mismatch",
-                    },
-                )
             elif prompt_metadata.get("resume_status") == CHECKPOINT_WORKSPACE_MISMATCH_STATUS:
                 agent.emit_trace(
                     task_state,
@@ -186,27 +187,11 @@ class AgentLoop:
                         "fields": list(prompt_metadata.get("runtime_identity_mismatch_fields", [])),
                     },
                 )
-                checkpoint = agent.create_checkpoint(task_state, user_message, trigger="workspace_mismatch")
+                self._emit_checkpoint(task_state, user_message, "workspace_mismatch")
                 agent.run_store.write_task_state(task_state)
-                agent.emit_trace(
-                    task_state,
-                    "checkpoint_created",
-                    {
-                        "checkpoint_id": checkpoint["checkpoint_id"],
-                        "trigger": "workspace_mismatch",
-                    },
-                )
             if prompt_metadata.get("budget_reductions"):
-                checkpoint = agent.create_checkpoint(task_state, user_message, trigger="context_reduction")
+                self._emit_checkpoint(task_state, user_message, "context_reduction")
                 agent.run_store.write_task_state(task_state)
-                agent.emit_trace(
-                    task_state,
-                    "checkpoint_created",
-                    {
-                        "checkpoint_id": checkpoint["checkpoint_id"],
-                        "trigger": "context_reduction",
-                    },
-                )
             raw, kind, payload = self._request_model(
                 task_state,
                 user_message,
@@ -233,7 +218,6 @@ class AgentLoop:
                         "created_at": now(),
                     }
                 )
-                agent.run_store.write_task_state(task_state)
                 agent.emit_trace(
                     task_state,
                     "tool_executed",
@@ -245,21 +229,12 @@ class AgentLoop:
                         **dict(tool_result.metadata or {}),
                     },
                 )
-                checkpoint = agent.create_checkpoint(task_state, user_message, trigger="tool_executed")
+                self._emit_checkpoint(task_state, user_message, "tool_executed")
                 agent.run_store.write_task_state(task_state)
-                agent.emit_trace(
-                    task_state,
-                    "checkpoint_created",
-                    {
-                        "checkpoint_id": checkpoint["checkpoint_id"],
-                        "trigger": "tool_executed",
-                    },
-                )
                 continue
 
             if kind == "retry":
                 agent.record({"role": "assistant", "content": payload, "created_at": now()})
-                agent.run_store.write_task_state(task_state)
                 continue
 
             final = (payload or raw).strip()
@@ -305,16 +280,9 @@ class AgentLoop:
             task_state.stop_step_limit(final)
         agent.record({"role": "assistant", "content": final, "created_at": now()})
         agent.promote_durable_memory(user_message, final)
+        stop_reason = task_state.stop_reason or "run_stopped"
+        self._emit_checkpoint(task_state, user_message, stop_reason)
         agent.run_store.write_task_state(task_state)
-        checkpoint = agent.create_checkpoint(task_state, user_message, trigger=task_state.stop_reason or "run_stopped")
-        agent.emit_trace(
-            task_state,
-            "checkpoint_created",
-            {
-                "checkpoint_id": checkpoint["checkpoint_id"],
-                "trigger": task_state.stop_reason or "run_stopped",
-            },
-        )
         agent.emit_trace(
             task_state,
             "run_finished",

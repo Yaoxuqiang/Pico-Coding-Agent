@@ -69,6 +69,50 @@ class Pico:
         feature_flags=None,
         allowed_tools=None,
     ):
+        self._init_core_contracts(
+            model_client=model_client,
+            workspace=workspace,
+            session_store=session_store,
+            run_store=run_store,
+            approval_policy=approval_policy,
+            max_steps=max_steps,
+            max_new_tokens=max_new_tokens,
+            depth=depth,
+            max_depth=max_depth,
+            read_only=read_only,
+            shell_env_allowlist=shell_env_allowlist,
+            secret_env_names=secret_env_names,
+            feature_flags=feature_flags,
+            allowed_tools=allowed_tools,
+        )
+        self._init_session(session)
+        self._init_memory()
+        self._init_tools()
+        self._init_context()
+        self._init_persistence()
+        self._init_runtime_state()
+
+    # ---- 私有初始化阶段 --------------------------------------------------------
+
+    def _init_core_contracts(
+        self,
+        *,
+        model_client,
+        workspace,
+        session_store,
+        run_store,
+        approval_policy,
+        max_steps,
+        max_new_tokens,
+        depth,
+        max_depth,
+        read_only,
+        shell_env_allowlist,
+        secret_env_names,
+        feature_flags,
+        allowed_tools,
+    ):
+        """构造合同：把 CLI 传入的原始参数整理成 runtime 需要的内部形态。"""
         self.model_client = model_client
         self.workspace = workspace
         self.root = Path(workspace.repo_root)
@@ -85,27 +129,45 @@ class Pico:
         if feature_flags:
             self.feature_flags.update({str(key): bool(value) for key, value in feature_flags.items()})
         self.allowed_tools = self._normalize_allowed_tools(allowed_tools)
-        self.run_store = run_store or RunStore(Path(workspace.repo_root) / ".pico" / "runs")
+        self.run_store = run_store or RunStore(self.root / ".pico" / "runs")
+
+    def _init_session(self, session):
+        """创建或恢复 session 字典，并补齐缺失字段。"""
         self.session = session or {
             "id": datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6],
             "created_at": now(),
-            "workspace_root": workspace.repo_root,
+            "workspace_root": self.workspace.repo_root,
             "history": [],
             "memory": memorylib.default_memory_state(),
         }
         self._ensure_session_shape()
+
+    def _init_memory(self):
+        """在 session 之上构建 LayeredMemory，并把序列化结果写回 session。"""
         self.memory = memorylib.LayeredMemory(
             self.session.setdefault("memory", memorylib.default_memory_state()),
             workspace_root=self.root,
         )
         self.session["memory"] = self.memory.to_dict()
+
+    def _init_tools(self):
+        """构建受工具白名单约束的工具注册中心与执行器。"""
         self.tools = self._apply_tool_allowlist(self.build_tools())
         self.tool_executor = ToolExecutor(self)
+
+    def _init_context(self):
+        """组装 stable prefix + context_manager + resume 状态。"""
         self.prefix_state = self.build_prefix()
         self.prefix = self.prefix_state.text
         self.context_manager = ContextManager(self)
         self.resume_state = self.evaluate_resume_state()
+
+    def _init_persistence(self):
+        """把初始 session 落盘，后续 agent.record() 都依赖这个路径。"""
         self.session_path = self.session_store.save(self.session)
+
+    def _init_runtime_state(self):
+        """清零本轮运行期可变状态，避免从上一次残留。"""
         self.current_task_state = None
         self.current_run_dir = None
         self.last_prompt_metadata = {}

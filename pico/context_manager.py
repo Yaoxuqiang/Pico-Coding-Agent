@@ -259,15 +259,25 @@ class ContextManager:
                 },
             )
 
-        per_note_budget = self._per_note_budget(budget, len(note_texts), header)
-        rendered_notes = []
-        while True:
-            # 让每条 note 平分这一段的预算，避免一条超长笔记把其他笔记都挤掉。
-            rendered_notes = [_tail_clip(text, per_note_budget) for text in note_texts]
-            rendered = "\n".join([header] + [f"- {text}" for text in rendered_notes])
-            if len(rendered) <= budget or per_note_budget <= 1:
-                break
-            per_note_budget -= 1
+        max_per_note = max(1, max(len(text) for text in note_texts))
+        low = 1
+        high = min(max_per_note, max(1, budget - len(header) - 3 * len(note_texts)) // len(note_texts))
+
+        def _rendered_len(pnb):
+            clipped = [_tail_clip(text, pnb) for text in note_texts]
+            return len(header) + 3 * len(clipped) + sum(len(n) for n in clipped)
+
+        # 二分查找最大的 per_note_budget 使得渲染结果 <= budget
+        while low < high:
+            mid = (low + high + 1) // 2
+            if _rendered_len(mid) <= budget:
+                low = mid
+            else:
+                high = mid - 1
+        per_note_budget = low
+
+        rendered_notes = [_tail_clip(text, per_note_budget) for text in note_texts]
+        rendered = "\n".join([header] + [f"- {text}" for text in rendered_notes])
 
         if len(rendered) > budget > 0:
             rendered = _tail_clip(raw, budget)
@@ -285,13 +295,6 @@ class ContextManager:
                 "note_budget": per_note_budget,
             },
         )
-
-    def _per_note_budget(self, budget, note_count, header):
-        if note_count <= 0:
-            return 0
-        overhead = len(header) + 3 * note_count
-        usable = max(0, budget - overhead)
-        return max(1, usable // note_count)
 
     def _render_history_section(self, budget):
         history = list(getattr(self.agent, "session", {}).get("history", []))
