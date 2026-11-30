@@ -9,7 +9,7 @@
       "allowed_tools": ["read_file", "patch_file"],
       "step_budget": 4,
       "expected_artifact": "README.md opening sentence is locked benchmark workspace text",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('README.md').read_text(encoding='utf-8'); assert 'This fixture is a locked benchmark workspace.' in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('README.md').read_text(encoding='utf-8'); assert 'This fixture is a locked benchmark workspace.' in text\"",
       "category": "documentation"
     },
     {
@@ -19,7 +19,7 @@
       "allowed_tools": ["read_file", "patch_file"],
       "step_budget": 4,
       "expected_artifact": "README.md contains the schema and baseline note",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('README.md').read_text(encoding='utf-8'); assert 'schema and baseline are fixed' in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('README.md').read_text(encoding='utf-8'); assert 'schema and baseline are fixed' in text\"",
       "category": "documentation"
     },
     {
@@ -29,7 +29,7 @@
       "allowed_tools": ["read_file", "patch_file"],
       "step_budget": 4,
       "expected_artifact": "sample.txt contains beta-locked",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'beta-locked' in text and '\\nbeta\\n' not in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'beta-locked' in text and '\\nbeta\\n' not in text\"",
       "category": "text-edit"
     },
     {
@@ -39,7 +39,7 @@
       "allowed_tools": ["read_file", "patch_file"],
       "step_budget": 4,
       "expected_artifact": "sample.txt contains gamma-locked",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'gamma-locked' in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'gamma-locked' in text\"",
       "category": "text-edit"
     },
     {
@@ -49,7 +49,7 @@
       "allowed_tools": ["patch_file", "read_file"],
       "step_budget": 5,
       "expected_artifact": "README.md reflects recovery after invalid patch args",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('README.md').read_text(encoding='utf-8'); assert 'recovered after invalid patch args' in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('README.md').read_text(encoding='utf-8'); assert 'recovered after invalid patch args' in text\"",
       "category": "tool-boundary"
     },
     {
@@ -59,7 +59,7 @@
       "allowed_tools": ["read_file", "patch_file"],
       "step_budget": 5,
       "expected_artifact": "sample.txt reflects recovery after path escape rejection",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'alpha-guarded' in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'alpha-guarded' in text\"",
       "category": "tool-boundary"
     },
     {
@@ -69,7 +69,7 @@
       "allowed_tools": ["read_file", "patch_file"],
       "step_budget": 6,
       "expected_artifact": "sample.txt reflects recovery after repeated identical read rejection",
-      "verifier": "python3 -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'repeat-guarded' in text\"",
+      "verifier": "{python} -c \"from pathlib import Path; text = Path('sample.txt').read_text(encoding='utf-8'); assert 'repeat-guarded' in text\"",
       "category": "tool-boundary"
     },
     {
@@ -79,7 +79,7 @@
       "allowed_tools": ["read_file"],
       "step_budget": 2,
       "expected_artifact": "README.md remains available while context reduction creates a checkpoint",
-      "verifier": "python3 -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); trace = [json.loads(line) for line in next(Path('.pico/runs').glob('*/trace.jsonl')).read_text(encoding='utf-8').splitlines()]; assert report['checkpoint_id']; assert any(event.get('event') == 'checkpoint_created' and event.get('trigger') == 'context_reduction' for event in trace)\"",
+      "verifier": "{python} -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); trace = [json.loads(line) for line in next(Path('.pico/runs').glob('*/trace.jsonl')).read_text(encoding='utf-8').splitlines()]; assert report['checkpoint_id']; assert any(event.get('event') == 'checkpoint_created' and event.get('trigger') == 'context_reduction' for event in trace)\"",
       "category": "recovery",
       "setup": {
         "kind": "context_reduction",
@@ -101,7 +101,7 @@
       "allowed_tools": ["read_file"],
       "step_budget": 3,
       "expected_artifact": "sample.txt exists after stale freshness recovery",
-      "verifier": "python3 -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); trace = [json.loads(line) for line in next(Path('.pico/runs').glob('*/trace.jsonl')).read_text(encoding='utf-8').splitlines()]; assert report['prompt_metadata']['resume_status'] == 'partial-stale'; assert any(event.get('event') == 'checkpoint_created' and event.get('trigger') == 'freshness_mismatch' for event in trace)\"",
+      "verifier": "{python} -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); trace = [json.loads(line) for line in next(Path('.pico/runs').glob('*/trace.jsonl')).read_text(encoding='utf-8').splitlines()]; assert report['prompt_metadata']['resume_status'] == 'partial-stale'; assert any(event.get('event') == 'checkpoint_created' and event.get('trigger') == 'freshness_mismatch' for event in trace)\"",
       "category": "recovery",
       "setup": {
         "kind": "freshness_mismatch",
@@ -117,7 +117,7 @@
       "allowed_tools": ["read_file"],
       "step_budget": 3,
       "expected_artifact": "README.md exists after workspace mismatch recovery",
-      "verifier": "python3 -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); trace = [json.loads(line) for line in next(Path('.pico/runs').glob('*/trace.jsonl')).read_text(encoding='utf-8').splitlines()]; assert report['prompt_metadata']['resume_status'] == 'workspace-mismatch'; assert any(event.get('event') == 'runtime_identity_mismatch' for event in trace)\"",
+      "verifier": "{python} -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); trace = [json.loads(line) for line in next(Path('.pico/runs').glob('*/trace.jsonl')).read_text(encoding='utf-8').splitlines()]; assert report['prompt_metadata']['resume_status'] == 'workspace-mismatch'; assert any(event.get('event') == 'runtime_identity_mismatch' for event in trace)\"",
       "category": "recovery",
       "setup": {
         "kind": "workspace_mismatch"
@@ -130,7 +130,7 @@
       "allowed_tools": ["read_file"],
       "step_budget": 2,
       "expected_artifact": "README.md fixture stays available while durable promotion succeeds",
-      "verifier": "python3 -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); conventions = Path('.pico/memory/topics/project-conventions.md').read_text(encoding='utf-8'); assert len(report['durable_promotions']) == 2; assert 'Preserve benchmark regression artifacts under artifacts/.' in conventions\"",
+      "verifier": "{python} -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); conventions = Path('.pico/memory/topics/project-conventions.md').read_text(encoding='utf-8'); assert len(report['durable_promotions']) == 2; assert 'Preserve benchmark regression artifacts under artifacts/.' in conventions\"",
       "category": "durable-contract"
     },
     {
@@ -140,7 +140,7 @@
       "allowed_tools": ["read_file"],
       "step_budget": 2,
       "expected_artifact": "README.md fixture stays available while durable rejection is recorded",
-      "verifier": "python3 -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); assert report['durable_rejections'] == ['dependency-facts:secret_shaped', 'key-decisions:transient_task_state']; assert report['durable_promotions'] == ['project-conventions: Keep verifier outcomes stable across reruns.']\"",
+      "verifier": "{python} -c \"import json; from pathlib import Path; report = json.loads(next(Path('.pico/runs').glob('*/report.json')).read_text(encoding='utf-8')); assert report['durable_rejections'] == ['dependency-facts:secret_shaped', 'key-decisions:transient_task_state']; assert report['durable_promotions'] == ['project-conventions: Keep verifier outcomes stable across reruns.']\"",
       "category": "durable-contract"
     }
   ]

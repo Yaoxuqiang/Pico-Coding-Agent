@@ -28,13 +28,7 @@ def test_run_context_ablation_v2_writes_expected_artifact(tmp_path):
 def test_provider_profile_loads_project_env_before_reading_deepseek_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(
-        "\n".join(
-            [
-                "PICO_DEEPSEEK_API_KEY=sk-project-deepseek",
-                "PICO_DEEPSEEK_MODEL=deepseek-v4-pro",
-                "PICO_DEEPSEEK_API_BASE=https://api.deepseek.com/anthropic",
-            ]
-        )
+        "PICO_DEEPSEEK_API_KEY=sk-project-deepseek\nPICO_DEEPSEEK_MODEL=deepseek-v4-pro\nPICO_DEEPSEEK_API_BASE=https://api.deepseek.com/anthropic"
         + "\n",
         encoding="utf-8",
     )

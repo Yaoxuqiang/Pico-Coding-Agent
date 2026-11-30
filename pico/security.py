@@ -12,7 +12,7 @@ def _normalized_secret_names(secret_env_names):
 
 def looks_sensitive_env_name(name):
     upper = str(name).upper()
-    return any(upper == marker or upper.endswith(marker) or upper.endswith(f"_{marker}") for marker in SENSITIVE_ENV_NAME_MARKERS)
+    return any(upper == marker or upper.endswith((marker, f"_{marker}")) for marker in SENSITIVE_ENV_NAME_MARKERS)
 
 
 def is_secret_env_name(name, secret_env_names=None):
@@ -85,6 +85,29 @@ def redact_artifact(value, key=None, env=None, secret_env_names=None):
     if isinstance(value, str):
         return redact_text(value, env=env, secret_env_names=secret_env_names)
     return value
+
+
+def windows_shell_defaults(env):
+    # 环境可能被清空（例如隔离测试或最小化 CI），这时仍需要能定位 cmd.exe。
+    system_root = env.get("SYSTEMROOT") or env.get("WINDIR") or ""
+    if not system_root:
+        try:
+            import ctypes
+
+            buffer = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.kernel32.GetWindowsDirectoryW(buffer, len(buffer)):
+                system_root = buffer.value
+        except (AttributeError, OSError):
+            system_root = ""
+    if not system_root:
+        return {}
+    system_drive, _ = os.path.splitdrive(system_root)
+    return {
+        "SYSTEMROOT": system_root,
+        "SYSTEMDRIVE": system_drive + "\\" if system_drive else "",
+        "COMSPEC": os.path.join(system_root, "System32", "cmd.exe"),
+        "PATHEXT": env.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD",
+    }
 
 
 def shell_env(env=None, allowlist=(), root="."):

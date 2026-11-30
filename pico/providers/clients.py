@@ -7,9 +7,9 @@ runtime 只关心一件事：给我一个 prompt，我拿回一段文本。
 
 import json
 import time
-from http.client import RemoteDisconnected
 import urllib.error
 import urllib.request
+from http.client import RemoteDisconnected
 
 OPENAI_COMPATIBLE_USER_AGENT = "pico/0.1"
 
